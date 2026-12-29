@@ -110,7 +110,7 @@ OPENCODE_GO_BASE_URL = os.environ.get(
     "OPENCODE_GO_BASE_URL", "https://opencode.ai/inference/go/openai/v1"
 ).rstrip("/")
 OPENCODE_GO_MODEL = os.environ.get("OPENCODE_GO_MODEL", "deepseek-v4.1-flash")
-OPENCODE_TIMEOUT_SECONDS = _env_float("OPENCODE_TIMEOUT_SECONDS", 15.0)
+OPENCODE_TIMEOUT_SECONDS = _env_float("OPENCODE_TIMEOUT_SECONDS", 8.0)
 OPENCODE_MAX_TOKENS = _env_int("OPENCODE_MAX_TOKENS", 256)
 OPENCODE_MAX_RESPONSE_BYTES = _env_int("OPENCODE_MAX_RESPONSE_BYTES", 64 * 1024)
 OPENCODE_USER_AGENT = "second-opinion/0.2"

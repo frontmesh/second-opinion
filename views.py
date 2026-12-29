@@ -206,7 +206,7 @@ audio { width: 100%; max-width: 32rem; }
   color: var(--ink-muted);
   font-size: 0.88rem;
 }
-.snippet { max-width: 36ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.status-info { color: var(--ink-muted); font-weight: 650; }
 @media (max-width: 600px) {
   .site-header { padding: var(--space-2) var(--space-3); }
   main { padding: var(--space-4) var(--space-3); }
@@ -578,13 +578,12 @@ def cases_page(cases: list[dict[str, Any]]) -> str:
                 "<tr>"
                 f'<td><a href="/case/{esc(case["id"])}"><code>{esc(case["id"])}</code></a></td>'
                 f"<td>{verdict_badge(str(case.get('verdict', '')))}</td>"
-                f'<td class="snippet">{esc(case.get("message", ""))}</td>'
                 f"<td>{esc(case.get('created_at', ''))}</td>"
                 "</tr>"
             )
         content = (
             '<div class="panel"><div class="table-wrap"><table>'
-            "<thead><tr><th>Case</th><th>Verdict</th><th>Message</th><th>Created (UTC)</th></tr></thead>"
+            "<thead><tr><th>Case</th><th>Verdict</th><th>Created (UTC)</th></tr></thead>"
             f"<tbody>{''.join(rows)}</tbody></table></div></div>"
         )
     else:

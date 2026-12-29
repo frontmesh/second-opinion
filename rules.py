@@ -209,9 +209,11 @@ def analyze(
                 "No fetch result was recorded.",
             )
         elif fetch_result.get("ok"):
+            status_code = fetch_result.get("status")
+            is_2xx = isinstance(status_code, int) and 200 <= status_code < 300
             title = fetch_result.get("title") or ""
             parts = [
-                f"HTTP {fetch_result.get('status')} from {fetch_result.get('final_url')}",
+                f"HTTP {status_code} from {fetch_result.get('final_url')}",
                 f"{fetch_result.get('redirects', 0)} redirect(s)",
                 f"{fetch_result.get('bytes', 0)} byte(s)",
             ]
@@ -219,8 +221,12 @@ def analyze(
                 parts.append("truncated at size cap")
             if title:
                 parts.append(f'title "{title}"')
+            if not is_2xx:
+                parts.append("non-2xx response treated as unknown, not a clear check")
             add_check(
-                f"{prefix}.fetch", "Bounded link fetch", "clear",
+                f"{prefix}.fetch",
+                "Bounded link fetch",
+                "clear" if is_2xx else "info",
                 ", ".join(parts),
             )
         else:

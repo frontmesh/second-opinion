@@ -40,7 +40,8 @@ network data:
   connection to the resolved IP while keeping the original Host/SNI. GET only,
   no JavaScript, no cookies, no credentials, at most five redirects with every
   hop re-checked, a timeout, and a 256 KiB response cap. Redirect cookies are
-  never sent.
+  never sent. Non-2xx responses are recorded as `info` (unknown), never as a
+  clear result or a red flag.
 - **DNS lookup:** resolve each host and report every address it returns.
 - **Domain age:** look up the registration date through RDAP (`rdap.org`).
   Domains younger than 60 days are a strong signal; younger than 180 days are a
@@ -96,7 +97,7 @@ Live case IDs from that run are recorded in the Box folder `/SecondOpinion`.
 | `GET` | `/` | Paste form |
 | `POST` | `/check` | Form submit; redirects to the case page |
 | `GET` | `/case/<id>` | Case page with verdict, reasons, checks, audio, and delivery status |
-| `GET` | `/cases` | Recent cases |
+| `GET` | `/cases` | Recent cases: IDs, verdicts, timestamps (no message text) |
 | `POST` | `/api/v1/check` | JSON API: `{"message": "..."}` |
 | `GET` | `/api/v1/cases/<id>` | Case JSON |
 | `GET` | `/case/<id>/audio.mp3` | Verdict audio (MP3, supports range requests) |
@@ -120,6 +121,8 @@ of 20 requests per 60 seconds (`RATE_LIMIT_MAX_REQUESTS`,
 - Model output is displayed as non-binding context. The rule engine fixes the
   verdict, reasons, score, and checks before or independently of the model
   call; model output never enters that computation.
+- The extraction request starts before the link/domain checks and runs
+  concurrently with them; its timeout defaults to 8 seconds.
 - A missing key, timeout, HTTP error, or malformed JSON is recorded in
   `model.error` and `checks_run`; the case still returns the deterministic
   verdict.
@@ -175,8 +178,10 @@ in a gitignored `.env.sprite` file locally.
   system prompt.
 - **Output escaping:** all message text and extracted values are HTML-escaped.
   Pages use no JavaScript and a restrictive Content Security Policy.
-- **No accounts or sharing:** there is no login, and every case is reachable by
-  its random ID. Do not paste passwords or one-time codes.
+- **No accounts or sharing:** there is no login. `/cases` publicly lists case
+  IDs, verdicts, and timestamps without message text. Case pages, case JSON,
+  and audio are reachable by their random case ID. Do not paste passwords or
+  one-time codes.
 - **Non-fatal degradation:** Box, Pinecone, Deepgram, RDAP, DNS, fetch, and
   model failures never prevent a deterministic verdict from being returned.
 

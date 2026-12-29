@@ -158,7 +158,7 @@ class FixtureSuiteTestCase(unittest.TestCase):
             )
         for check in result["checks_run"]:
             self.assertIn(
-                check["status"], {"fired", "clear", "skipped", "error"}
+                check["status"], {"fired", "clear", "skipped", "error", "info"}
             )
 
     def test_all_six_fixtures(self) -> None:
@@ -321,6 +321,35 @@ class RuleEdgeCasesTestCase(unittest.TestCase):
         self.assertEqual(result["verdict"], rules.INSUFFICIENT)
         checks = {check["id"]: check for check in result["checks_run"]}
         self.assertEqual(checks["brand.claim.postnl"]["status"], "skipped")
+
+    def test_non_2xx_fetch_is_info_not_clear_and_does_not_change_verdict(self) -> None:
+        dns, rdap, _ = make_network()
+
+        def fetch_404(url: str) -> dict[str, Any]:
+            return {
+                "ok": True,
+                "status": 404,
+                "final_url": url,
+                "redirects": 0,
+                "content_type": "text/html",
+                "bytes": 512,
+                "truncated": False,
+                "title": "Page not found",
+                "error": "",
+            }
+
+        message = "Please read this notice: https://example.com/notice"
+        evidence = signals.build_evidence(
+            message, now=NOW, dns_fn=dns, fetch_fn=fetch_404, rdap_fn=rdap
+        )
+        result = rules.analyze(message, now=NOW, evidence=evidence)
+        self.assertEqual(result["verdict"], rules.NO_RED_FLAGS)
+        checks = {check["id"]: check for check in result["checks_run"]}
+        self.assertEqual(checks["url[1].fetch"]["status"], "info")
+        self.assertIn("HTTP 404", checks["url[1].fetch"]["detail"])
+        self.assertIn("unknown", checks["url[1].fetch"]["detail"])
+        self.assertNotEqual(checks["url[1].fetch"]["status"], "clear")
+        self.assertEqual(result["reasons"], [])
 
     def test_credential_ask_alone_is_suspicious_not_scam(self) -> None:
         result = analyze_offline("Please send your password and the SMS code.")

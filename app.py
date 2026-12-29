@@ -11,6 +11,8 @@ import math
 import re
 import secrets
 import sys
+import threading
+import time
 import urllib.parse
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -130,9 +132,33 @@ def process_message(message: str, ctx: AppContext) -> dict[str, Any]:
     model_extract = None
     if ctx.model_enabled:
         session_id = model.build_session_id(case_id)
+        model_holder: dict[str, Any] = {}
+        model_deadline = time.monotonic() + config.OPENCODE_TIMEOUT_SECONDS + 1.0
+
+        def run_model() -> None:
+            try:
+                model_holder["value"] = model.extract_claim(
+                    message, session_id=session_id
+                )
+            except Exception as exc:  # noqa: BLE001 - surfaced through model_extract
+                model_holder["error"] = exc
+
+        model_thread = threading.Thread(
+            target=run_model, name=f"model-{case_id}", daemon=True
+        )
+        model_thread.start()
 
         def model_extract(query: str):
-            return model.extract_claim(query, session_id=session_id)
+            # The model call starts before the network checks and runs while
+            # they fetch/RDAP/Pinecone; this join only waits for what is left.
+            model_thread.join(max(0.0, model_deadline - time.monotonic()))
+            if model_thread.is_alive():
+                raise TimeoutError("model extraction timed out")
+            if "error" in model_holder:
+                raise model_holder["error"]
+            if "value" not in model_holder:
+                raise RuntimeError("model extraction returned no result")
+            return model_holder["value"]
 
     analysis = rules.analyze(
         message,

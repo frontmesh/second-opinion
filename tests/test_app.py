@@ -269,14 +269,19 @@ class AppTestCase(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn(b"<audio controls", page)
 
-    def test_cases_list(self) -> None:
+    def test_cases_list_omits_message_text(self) -> None:
         self.start_server()
-        self.post_json({"message": "first message"})
+        _, _, case = self.post_json({"message": "private first message"})
         status, _, body = self.request("GET", "/cases")
         html = body.decode("utf-8")
         self.assertEqual(status, 200)
-        self.assertIn("first message", html)
-        self.assertIn("/case/", html)
+        self.assertNotIn("private first message", html)
+        self.assertIn(case["id"], html)
+        self.assertIn(f"/case/{case['id']}", html)
+        self.assertIn("INSUFFICIENT", html)
+        status, _, case_page = self.request("GET", f"/case/{case['id']}")
+        self.assertEqual(status, 200)
+        self.assertIn(b"private first message", case_page)
 
     def test_delivery_success_records_statuses_and_serves_audio(self) -> None:
         gateway = FakeGateway()
