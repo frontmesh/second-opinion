@@ -357,6 +357,7 @@ def _render_entities(case: dict[str, Any]) -> str:
         ("phones", "Phone numbers"),
         ("amounts", "Amounts"),
         ("brands", "Brand claims"),
+        ("ibans", "IBANs"),
     )
     for key, label in labels:
         values = entities.get(key) or []
@@ -365,14 +366,77 @@ def _render_entities(case: dict[str, Any]) -> str:
         else:
             rendered = '<span class="empty">none found</span>'
         rows.append(f"<dt>{esc(label)}</dt><dd>{rendered}</dd>")
-    model = case.get("model") or {}
-    rows.append(
-        f"<dt>Claimed sender (model)</dt><dd>{esc(model.get('claimed_sender') or '—')}</dd>"
-    )
-    rows.append(
-        f"<dt>Ask type (model)</dt><dd>{esc(model.get('ask_type') or '—')}</dd>"
-    )
+
+    asks = entities.get("asks") or []
+    if asks:
+        ask_text = "; ".join(
+            f"{esc(ask.get('label', ''))} (<code>{esc(ask.get('evidence', ''))}</code>)"
+            for ask in asks
+        )
+    else:
+        ask_text = '<span class="empty">none found</span>'
+    rows.append(f"<dt>Asks detected</dt><dd>{ask_text}</dd>")
+
+    local_patterns = entities.get("local_patterns") or []
+    if local_patterns:
+        patterns_text = "; ".join(
+            f"{esc(item.get('label', ''))} (<span class=\"check-id\">{esc(item.get('id', ''))}</span>)"
+            for item in local_patterns
+        )
+    else:
+        patterns_text = '<span class="empty">none matched</span>'
+    rows.append(f"<dt>Local patterns</dt><dd>{patterns_text}</dd>")
+
+    urgency = entities.get("urgency_matches") or []
+    if urgency:
+        urgency_text = ", ".join(f"<code>{esc(item)}</code>" for item in urgency)
+    else:
+        urgency_text = '<span class="empty">none found</span>'
+    rows.append(f"<dt>Urgency phrases</dt><dd>{urgency_text}</dd>")
     return f'<dl class="kv">{"".join(rows)}</dl>'
+
+
+def _render_url_details(case: dict[str, Any]) -> str:
+    entities = case.get("entities") or {}
+    details = entities.get("url_details") or []
+    if not details:
+        return '<p class="empty">No links were extracted from this message.</p>'
+    rows = []
+    for detail in details:
+        registered = detail.get("rdap_registered") or "unknown"
+        age = detail.get("rdap_age_days")
+        age_text = "unknown" if age is None else f"{age} day(s)"
+        fetch_status = detail.get("fetch_status")
+        fetch_text = "not fetched" if fetch_status is None else f"HTTP {fetch_status}"
+        lookalikes = detail.get("lookalike") or []
+        if detail.get("blocked"):
+            note = f"blocked: {detail.get('error') or 'non-public host'}"
+        elif lookalikes:
+            best = lookalikes[0]
+            note = (
+                f"lookalike of {best.get('brand')} ({best.get('official_domain')}), "
+                f"distance {best.get('distance')}"
+            )
+        elif detail.get("error"):
+            note = str(detail.get("error"))
+        else:
+            note = "no lookalike match"
+        rows.append(
+            "<tr>"
+            f"<td><code>{esc(detail.get('url', ''))}</code></td>"
+            f"<td>{esc(detail.get('host', ''))}</td>"
+            f"<td>{esc(registered)}</td>"
+            f"<td>{esc(age_text)}</td>"
+            f"<td>{esc(fetch_text)}</td>"
+            f"<td>{esc(note)}</td>"
+            "</tr>"
+        )
+    return (
+        '<div class="table-wrap"><table>'
+        "<thead><tr><th>URL</th><th>Host</th><th>Registered (RDAP)</th>"
+        "<th>Age</th><th>Fetch</th><th>Note</th></tr></thead>"
+        f"<tbody>{''.join(rows)}</tbody></table></div>"
+    )
 
 
 def case_page(case: dict[str, Any], audio_available: bool = False) -> str:
@@ -410,28 +474,40 @@ def case_page(case: dict[str, Any], audio_available: bool = False) -> str:
 
     model = case.get("model") or {}
     if model.get("used"):
-        phrasing = model.get("phrasing") or ""
         model_html = (
-            '<div class="panel"><p>'
-            + esc(phrasing or "The model helped phrase the explanation above.")
-            + '</p><p class="hint">The model extracted the claimed sender and '
-            "ask type and helped phrase this explanation. It did not set the "
-            "verdict and cannot add, remove, or contradict a reason.</p></div>"
+            '<div class="panel"><dl class="kv">'
+            f"<dt>Claimed sender</dt><dd>{esc(model.get('claimed_sender') or '—')}</dd>"
+            f"<dt>Ask type</dt><dd>{esc(model.get('ask_type') or '—')}</dd>"
+            '</dl><p class="hint">The model extracted only these two fields. '
+            "It did not set the verdict and cannot add, remove, or contradict "
+            "a reason.</p></div>"
         )
     else:
+        error = model.get("error") or "model layer unavailable"
         model_html = (
-            '<div class="panel"><p class="empty">The model layer was not used '
-            "for this case; the verdict and reasons come from the deterministic "
-            "checks alone.</p></div>"
+            '<div class="panel"><p class="empty">Model extraction was not '
+            "available for this case; the verdict and reasons come from the "
+            "deterministic checks alone.</p>"
+            f'<p class="hint">Model status: {esc(error)}</p></div>'
         )
 
     delivery = case.get("delivery") or {}
     box = delivery.get("box") or {}
     box_status = str(box.get("status", "pending"))
     if box_status == "archived":
-        box_html = f"Archived to Box as <code>case-{esc(case.get('id', ''))}.json</code>."
+        box_html = (
+            f"Archived to Box as <code>case-{esc(case.get('id', ''))}.json</code>"
+            + (
+                f" (file <code>{esc(box.get('file_id', ''))}</code>)."
+                if box.get("file_id")
+                else "."
+            )
+        )
     elif box_status == "failed":
-        box_html = "Box archive unavailable for this case (non-fatal)."
+        box_html = (
+            "Box archive failed for this case (non-fatal): "
+            f"{esc(box.get('error') or 'unknown error')}"
+        )
     else:
         box_html = "Box archive pending."
 
@@ -444,8 +520,16 @@ def case_page(case: dict[str, Any], audio_available: bool = False) -> str:
             f'<a href="/case/{esc(case.get("id", ""))}/audio.mp3">Download the audio</a>.'
             "</audio>"
         )
+        if audio_status == "failed":
+            audio_html += (
+                '<p class="hint">Audio status: failed (non-fatal): '
+                f"{esc(audio.get('error') or 'unknown error')}</p>"
+            )
     elif audio_status == "failed":
-        audio_html = '<p class="empty">Audio is unavailable for this case (non-fatal).</p>'
+        audio_html = (
+            '<p class="empty">Audio is unavailable for this case (non-fatal).</p>'
+            f'<p class="hint">Audio status: failed: {esc(audio.get("error") or "unknown error")}</p>'
+        )
     else:
         audio_html = '<p class="empty">Audio has not been generated yet.</p>'
 
@@ -463,7 +547,7 @@ def case_page(case: dict[str, Any], audio_available: bool = False) -> str:
 
 {advice_html}
 
-<h2>Verdict explanation</h2>
+<h2>Model extraction (non-binding)</h2>
 {model_html}
 
 <h2>Listen</h2>
@@ -474,6 +558,9 @@ def case_page(case: dict[str, Any], audio_available: bool = False) -> str:
 
 <h2>What we extracted</h2>
 <div class="panel">{_render_entities(case)}</div>
+
+<h2>Link details</h2>
+<div class="panel">{_render_url_details(case)}</div>
 
 <h2>The message</h2>
 <div class="panel"><pre class="message-box">{esc(case.get("message", ""))}</pre></div>
