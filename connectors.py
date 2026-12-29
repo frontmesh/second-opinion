@@ -347,6 +347,41 @@ class GatewayClient:
         except (ValueError, TypeError, UnicodeDecodeError):
             return len(documents)
 
+    def pinecone_delete_documents(
+        self,
+        ids: list[str] | None = None,
+        *,
+        delete_all: bool = False,
+        index: str | None = None,
+        namespace: str | None = None,
+    ) -> int:
+        """Delete documents by ID or clear the namespace."""
+        index_name = index or config.PINECONE_INDEX
+        ns = config.PINECONE_NAMESPACE if namespace is None else namespace
+        path = (
+            f"/indexes/{urllib.parse.quote(index_name, safe='')}"
+            f"/namespaces/{urllib.parse.quote(ns, safe='')}/documents/delete"
+        )
+        if delete_all:
+            payload: dict[str, Any] = {"delete_all": True}
+        else:
+            payload = {"ids": list(ids or [])}
+        response = self.request(
+            "pinecone",
+            path,
+            method="POST",
+            body=json.dumps(payload).encode("utf-8"),
+            headers=self._pinecone_headers(),
+        )
+        if response.status not in (200, 202):
+            raise ConnectorError(
+                f"Pinecone delete failed: {response.error_summary()}"
+            )
+        try:
+            return int(response.json().get("matched_records", 0))
+        except (ValueError, TypeError, UnicodeDecodeError):
+            return 0
+
     def pinecone_search_vector(
         self,
         vector: list[float],

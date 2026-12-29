@@ -274,6 +274,23 @@ class ConnectorTestCase(unittest.TestCase):
             {"input_type": "query"},
         )
 
+        delete_path = (
+            "/pinecone/conn_pc/indexes/second-opinion-patterns"
+            "/namespaces/scam-patterns/documents/delete"
+        )
+        self.gateway.routes[("POST", delete_path)] = lambda record: json_response(
+            {}, 202
+        )
+        deleted = self.client().pinecone_delete_documents(delete_all=True)
+        self.assertEqual(deleted, 0)
+        self.assertEqual(json.loads(self.gateway.requests[-1]["body"]), {"delete_all": True})
+        client = self.client()
+        client.pinecone_delete_documents(ids=["smoke-postnl-fee"])
+        self.assertEqual(
+            json.loads(self.gateway.requests[-1]["body"]),
+            {"ids": ["smoke-postnl-fee"]},
+        )
+
     def test_refuses_caller_supplied_credentials_and_reports_http_errors(self) -> None:
         client = self.client()
         for header in ("Authorization", "Api-Key", "X-Api-Key"):
