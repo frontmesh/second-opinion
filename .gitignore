@@ -221,3 +221,12 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Second Opinion runtime data
+/data/
+*.sqlite3
+*.sqlite3-*
+
+# Local Sprite deploy environment (never commit keys)
+.env.sprite
+.env.*
