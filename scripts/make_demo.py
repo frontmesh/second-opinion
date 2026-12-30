@@ -7,7 +7,9 @@ What it does:
      states of the live site and one fresh live JSON API response.
   3. Renders HTML cards (terminal JSON, end card, caption overlays) with
      Playwright.
-  4. Generates the voiceover with macOS `say` and times scenes to it.
+  4. Generates the voiceover with HyperFrames TTS (Kokoro-82M through the
+     HyperFrames plugin CLI), or macOS `say` as a fallback, and times scenes
+     to the voice clips.
   5. Assembles 1920x1080 / 30 fps H.264 + AAC with ffmpeg zoompan, xfade, and
      burned-in captions, writing ~/Movies/second-opinion-demo.mp4.
   6. Extracts review frames to demo/frames/.
@@ -41,6 +43,8 @@ BASE_URL = os.environ.get(
 )
 OUTPUT = Path.home() / "Movies" / "second-opinion-demo.mp4"
 VOICE = "Samantha"
+KOKORO_VOICE = "af_heart"
+KOKORO_SPEED = 1.23
 FPS = 30
 FADE = 0.35
 CROP_X = 640
@@ -628,14 +632,84 @@ def focus_raw_shots() -> None:
         print("focused", name)
 
 
-def make_voice_clips(rate: int) -> list[Path]:
+def find_hyperframes_plugin_cli() -> Path:
+    env_path = os.environ.get("HYPERFRAMES_PLUGIN_CLI", "")
+    candidates = [
+        Path(env_path) if env_path else None,
+        Path.home()
+        / ".config"
+        / "opencode"
+        / "skills-video"
+        / "hyperframes"
+        / "scripts"
+        / "plugin-cli.mjs",
+    ]
+    for candidate in candidates:
+        if candidate and candidate.is_file():
+            return candidate
+    raise RuntimeError(
+        "HyperFrames plugin CLI not found. Set HYPERFRAMES_PLUGIN_CLI to "
+        "the plugin-cli.mjs path."
+    )
+
+
+def find_kokoro_python() -> Path:
+    env_path = os.environ.get("HYPERFRAMES_PYTHON", "")
+    candidates = [
+        Path(env_path) if env_path else None,
+        Path.home() / ".venvs" / "kokoro" / "bin" / "python",
+    ]
+    for candidate in candidates:
+        if candidate and candidate.is_file():
+            return candidate
+    raise RuntimeError(
+        "Kokoro Python environment not found. Create one with "
+        "`uv venv ~/.venvs/kokoro && uv pip install --python "
+        "~/.venvs/kokoro/bin/python kokoro-onnx soundfile` or set "
+        "HYPERFRAMES_PYTHON."
+    )
+
+
+def make_voice_clips(
+    *,
+    engine: str,
+    rate: int,
+    kokoro_voice: str,
+    kokoro_speed: float,
+) -> list[Path]:
     clips_dir = WORK / "voice"
     clips_dir.mkdir(parents=True, exist_ok=True)
     clips: list[Path] = []
+    if engine == "kokoro":
+        plugin_cli = find_hyperframes_plugin_cli()
+        kokoro_python = find_kokoro_python()
+        env = dict(os.environ)
+        env["HYPERFRAMES_PYTHON"] = str(kokoro_python)
     for index, text in enumerate(VOICE_TEXTS, start=1):
-        aiff = clips_dir / f"vo_{index:02d}.aiff"
         wav = clips_dir / f"vo_{index:02d}.wav"
-        run(["say", "-v", VOICE, "-r", str(rate), "-o", str(aiff), text])
+        if engine == "say":
+            aiff = clips_dir / f"vo_{index:02d}.aiff"
+            run(["say", "-v", VOICE, "-r", str(rate), "-o", str(aiff), text])
+            source = aiff
+        elif engine == "kokoro":
+            source = clips_dir / f"vo_{index:02d}.kokoro.wav"
+            run(
+                [
+                    "node",
+                    str(plugin_cli),
+                    "tts",
+                    text,
+                    "--voice",
+                    kokoro_voice,
+                    "--speed",
+                    f"{kokoro_speed:g}",
+                    "--output",
+                    str(source),
+                ],
+                env=env,
+            )
+        else:
+            raise ValueError(f"unknown voice engine: {engine}")
         run(
             [
                 "ffmpeg",
@@ -643,7 +717,7 @@ def make_voice_clips(rate: int) -> list[Path]:
                 "-loglevel",
                 "error",
                 "-i",
-                str(aiff),
+                str(source),
                 "-ar",
                 "48000",
                 "-ac",
@@ -962,6 +1036,8 @@ def assemble(scenes: list[dict[str, Any]], voice_path: Path, output: Path) -> fl
             f"[{previous}]",
             "-map",
             f"{audio_index}:a",
+            "-af",
+            "loudnorm=I=-16:TP=-1.5:LRA=11",
             "-c:v",
             "libx264",
             "-preset",
@@ -1023,7 +1099,19 @@ def extract_review_frames(scenes: list[dict[str, Any]], output: Path) -> list[Pa
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--voice-engine",
+        choices=("kokoro", "say"),
+        default="kokoro",
+        help="kokoro uses HyperFrames TTS (default); say uses macOS say",
+    )
     parser.add_argument("--rate", type=int, default=192, help="say speaking rate")
+    parser.add_argument(
+        "--kokoro-voice", default=KOKORO_VOICE, help="HyperFrames/Kokoro voice id"
+    )
+    parser.add_argument(
+        "--kokoro-speed", type=float, default=KOKORO_SPEED, help="Kokoro speed"
+    )
     parser.add_argument(
         "--skip-capture",
         action="store_true",
@@ -1036,13 +1124,19 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    for tool in ("say", "ffmpeg", "ffprobe", "node"):
+    required_tools = ["ffmpeg", "ffprobe", "node"]
+    if args.voice_engine == "say":
+        required_tools.append("say")
+    for tool in required_tools:
         if shutil.which(tool) is None:
             raise RuntimeError(f"missing required tool: {tool}")
-    if shutil.which("say") and "Samantha" not in subprocess.check_output(
+    if args.voice_engine == "say" and "Samantha" not in subprocess.check_output(
         ["say", "-v", "?"], text=True
     ):
         raise RuntimeError("macOS voice Samantha is not installed")
+    if args.voice_engine == "kokoro":
+        find_hyperframes_plugin_cli()
+        find_kokoro_python()
 
     for directory in (SHOTS, FRAMES, WORK):
         directory.mkdir(parents=True, exist_ok=True)
@@ -1060,8 +1154,21 @@ def main() -> int:
 
     focus_raw_shots()
 
-    print("generating voiceover with say -v", VOICE, "rate", args.rate)
-    clips = make_voice_clips(args.rate)
+    if args.voice_engine == "kokoro":
+        print(
+            "generating voiceover with HyperFrames TTS (Kokoro-82M) voice",
+            args.kokoro_voice,
+            "speed",
+            args.kokoro_speed,
+        )
+    else:
+        print("generating voiceover with say -v", VOICE, "rate", args.rate)
+    clips = make_voice_clips(
+        engine=args.voice_engine,
+        rate=args.rate,
+        kokoro_voice=args.kokoro_voice,
+        kokoro_speed=args.kokoro_speed,
+    )
     voice_durations = [ffprobe_duration(clip) for clip in clips]
     boundaries, meta = scene_boundaries(voice_durations, args.rate)
     scenes_plan = build_timeline(meta)
