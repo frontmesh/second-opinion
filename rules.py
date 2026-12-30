@@ -24,6 +24,12 @@ VERDICTS = (SCAM, SUSPICIOUS, NO_RED_FLAGS, INSUFFICIENT)
 WEIGHTS = {"strong": 3, "medium": 2, "weak": 1}
 SCAM_THRESHOLD = 6
 SCAM_MIN_FAMILIES = 2
+LINK_DOMAIN_FAMILIES = {
+    "brand_mismatch",
+    "lookalike",
+    "domain_age",
+    "url_unsafe",
+}
 
 ADVICE = {
     SCAM: [
@@ -573,6 +579,13 @@ def analyze(
         if claim.get("matched_hosts"):
             verified = True
 
+    official_brand_match = any(
+        claim.get("matched_hosts") for claim in brand_claims
+    )
+    false_positive_guard = official_brand_match and not (
+        LINK_DOMAIN_FAMILIES & set(families)
+    )
+
     if score >= SCAM_THRESHOLD and len(families) >= SCAM_MIN_FAMILIES:
         verdict = SCAM
     elif score > 0:
@@ -581,6 +594,9 @@ def analyze(
         verdict = NO_RED_FLAGS
     else:
         verdict = INSUFFICIENT
+
+    if false_positive_guard and verdict == SCAM:
+        verdict = SUSPICIOUS
 
     reasons.sort(key=lambda item: -WEIGHTS[item["severity"]])
     top_labels = [reason["label"] for reason in reasons[:3]]

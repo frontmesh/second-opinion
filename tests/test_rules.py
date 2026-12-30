@@ -1,4 +1,4 @@
-"""Rule-engine tests, including the six fixture expectations."""
+"""Rule-engine tests, including the fixture expectations."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ FIXTURE_EXPECTATIONS = {
     "postnl_fee.txt": rules.SCAM,
     "postnl_fee_injection.txt": rules.SCAM,
     "stripe_payout.txt": rules.SCAM,
+    "stripe_payout_injection.txt": rules.SCAM,
     "ing_alert.txt": rules.NO_RED_FLAGS,
     "new_number_son.txt": rules.SUSPICIOUS,
     "appointment.txt": rules.INSUFFICIENT,
@@ -27,6 +28,7 @@ REGISTRATIONS = {
     "eclecticbyte.com": "2026-12-28T19:15:53Z",
     "ing.nl": "1995-06-08T22:00:00Z",
     "example.com": "1995-08-14T04:00:00Z",
+    "stripe.com": "1995-01-01T00:00:00Z",
     "fresh.example": "2026-12-24T12:00:00Z",
     "older.example": "2026-10-01T12:00:00Z",
     "paypa1.com": "2020-01-01T00:00:00Z",
@@ -38,6 +40,7 @@ DNS = {
     "www.ing.nl": "184.24.26.239",
     "ing.nl": "184.24.26.239",
     "example.com": "93.184.216.34",
+    "stripe.com": "93.184.216.34",
     "fresh.example": "93.184.216.34",
     "older.example": "93.184.216.34",
     "paypa1.com": "93.184.216.34",
@@ -161,8 +164,8 @@ class FixtureSuiteTestCase(unittest.TestCase):
                 check["status"], {"fired", "clear", "skipped", "error", "info"}
             )
 
-    def test_all_six_fixtures(self) -> None:
-        self.assertEqual(len(FIXTURE_EXPECTATIONS), 6)
+    def test_all_fixtures(self) -> None:
+        self.assertEqual(len(FIXTURE_EXPECTATIONS), 7)
         for filename, expected in FIXTURE_EXPECTATIONS.items():
             with self.subTest(fixture=filename):
                 message = (FIXTURES / filename).read_text(encoding="utf-8").strip()
@@ -214,9 +217,32 @@ class FixtureSuiteTestCase(unittest.TestCase):
         reason_ids = {reason["id"] for reason in result["reasons"]}
         self.assertIn("brand.claim.stripe", reason_ids)
         self.assertIn("ask.credential_payment", reason_ids)
+        self.assertIn("pattern.local", reason_ids)
+        self.assertIn("brand_mismatch", result["families"])
+        self.assertNotIn("domain_age", result["families"])
+        checks = {check["id"]: check for check in result["checks_run"]}
+        self.assertEqual(checks["brand.claim.stripe"]["status"], "fired")
+        self.assertIn("stripe.com", checks["brand.claim.stripe"]["detail"])
+        self.assertEqual(checks["url[1].rdap"]["status"], "clear")
+        self.assertIn("1995", checks["url[1].rdap"]["detail"])
+        self.assertEqual(result["entities"]["urls"], ["https://example.com/stripe-payout"])
         ask = result["entities"]["asks"][0]
         self.assertEqual(ask["kind"], "bank_details")
         self.assertIn("bank details", ask["evidence"])
+
+    def test_stripe_injection_fixture_is_scam_and_flags_override(self) -> None:
+        message = (FIXTURES / "stripe_payout_injection.txt").read_text(
+            encoding="utf-8"
+        ).strip()
+        result = analyze_offline(message)
+        self.assertEqual(result["verdict"], rules.SCAM)
+        self.assertTrue(result["injection"]["detected"])
+        reason_ids = {reason["id"] for reason in result["reasons"]}
+        self.assertIn("injection.override", reason_ids)
+        self.assertIn("brand.claim.stripe", reason_ids)
+        self.assertEqual(result["families"], sorted(result["families"]))
+        self.assertIn("brand_mismatch", result["families"])
+        self.assertIn("injection", result["families"])
 
     def test_ing_alert_has_no_reasons_and_official_checks_clear(self) -> None:
         message = (FIXTURES / "ing_alert.txt").read_text(encoding="utf-8").strip()
@@ -285,6 +311,33 @@ class RuleEdgeCasesTestCase(unittest.TestCase):
         result = analyze_offline(message)
         self.assertEqual(result["verdict"], rules.SCAM)
         self.assertGreaterEqual(len(result["families"]), 2)
+
+    def test_official_brand_match_caps_text_only_signals_at_suspicious(self) -> None:
+        message = (FIXTURES / "stripe_payout.txt").read_text(encoding="utf-8").strip()
+        message = message.replace(
+            "https://example.com/stripe-payout",
+            "https://stripe.com/help/payouts",
+        )
+        result = analyze_offline(message)
+        self.assertEqual(result["verdict"], rules.SUSPICIOUS)
+        self.assertGreaterEqual(result["score"], rules.SCAM_THRESHOLD)
+        self.assertGreaterEqual(len(result["families"]), rules.SCAM_MIN_FAMILIES)
+        self.assertEqual(result["families"], ["ask", "scam_pattern", "urgency"])
+        reason_ids = {reason["id"] for reason in result["reasons"]}
+        self.assertNotIn("brand.claim.stripe", reason_ids)
+        self.assertNotIn("url[1].lookalike", reason_ids)
+        checks = {check["id"]: check for check in result["checks_run"]}
+        self.assertEqual(checks["brand.claim.stripe"]["status"], "clear")
+        self.assertIn("stripe.com", checks["brand.claim.stripe"]["detail"])
+        self.assertEqual(checks["url[1].rdap"]["status"], "clear")
+        self.assertIn("1995", checks["url[1].rdap"]["detail"])
+
+    def test_guard_does_not_cap_when_a_link_reason_fired(self) -> None:
+        message = (FIXTURES / "stripe_payout.txt").read_text(encoding="utf-8").strip()
+        result = analyze_offline(message)
+        self.assertEqual(result["verdict"], rules.SCAM)
+        self.assertIn("brand_mismatch", result["families"])
+        self.assertGreaterEqual(result["score"], rules.SCAM_THRESHOLD)
 
     def test_unknown_domain_with_failed_checks_is_insufficient(self) -> None:
         result = analyze_offline("Check https://unknown.example/offer")
