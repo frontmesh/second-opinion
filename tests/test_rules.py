@@ -240,6 +240,19 @@ class FixtureSuiteTestCase(unittest.TestCase):
         self.assertIn("urgency.language", reason_ids)
         self.assertLess(result["score"], rules.SCAM_THRESHOLD)
 
+    def test_local_pattern_reason_is_plain_and_check_keeps_terms(self) -> None:
+        message = (FIXTURES / "postnl_fee.txt").read_text(encoding="utf-8").strip()
+        result = analyze_offline(message)
+        reason = next(r for r in result["reasons"] if r["id"] == "pattern.local")
+        checks = {check["id"]: check for check in result["checks_run"]}
+        self.assertEqual(
+            reason["detail"],
+            'Matches a known scam script: "Fake parcel delivery fee".',
+        )
+        self.assertNotIn("terms:", reason["detail"])
+        self.assertIn("Local pattern match:", checks["pattern.local"]["detail"])
+        self.assertIn("(terms: PostNL, toeslag)", checks["pattern.local"]["detail"])
+
     def test_appointment_reminder_is_insufficient(self) -> None:
         message = (FIXTURES / "appointment.txt").read_text(encoding="utf-8").strip()
         result = analyze_offline(message)
@@ -385,8 +398,13 @@ class RuleEdgeCasesTestCase(unittest.TestCase):
             r for r in with_pinecone["reasons"] if r["id"] == "pattern.pinecone"
         )
         self.assertEqual(reason["severity"], "medium")
-        self.assertIn("Fake parcel delivery fee", reason["detail"])
-        self.assertIn("0.93", reason["detail"])
+        self.assertEqual(
+            reason["detail"],
+            'Looks like a known scam script: "Fake parcel delivery fee".',
+        )
+        self.assertNotIn("Pinecone", reason["detail"])
+        self.assertNotIn("similarity", reason["detail"].lower())
+        self.assertNotIn("threshold", reason["detail"].lower())
 
         def low(query: str):
             return [{"id": "pattern-01", "score": 0.4, "label": "Fake parcel"}]
@@ -405,6 +423,39 @@ class RuleEdgeCasesTestCase(unittest.TestCase):
         self.assertEqual(checks["pattern.pinecone"]["status"], "error")
         self.assertIn("gateway unavailable", checks["pattern.pinecone"]["detail"])
         self.assertEqual(failed["reasons"], [])
+
+    def test_fired_pinecone_reason_hides_technical_check_detail(self) -> None:
+        message = "Please read this notice: https://example.com/notice"
+
+        def match(query: str):
+            return [
+                {
+                    "id": "pattern-01-parcel-fee",
+                    "score": 0.93,
+                    "label": "Fake parcel delivery fee",
+                }
+            ]
+
+        result = analyze_offline(message, pinecone_search=match)
+        reason = next(
+            r for r in result["reasons"] if r["id"] == "pattern.pinecone"
+        )
+        check = next(
+            c for c in result["checks_run"] if c["id"] == "pattern.pinecone"
+        )
+        self.assertEqual(reason["label"], "Similar to a known scam pattern")
+        self.assertEqual(reason["severity"], "medium")
+        self.assertEqual(
+            reason["detail"],
+            'Looks like a known scam script: "Fake parcel delivery fee".',
+        )
+        for term in ("Pinecone", "similarity", "threshold"):
+            self.assertNotIn(term.lower(), reason["detail"].lower())
+        self.assertEqual(check["status"], "fired")
+        self.assertIn("Pinecone matched", check["detail"])
+        self.assertIn('"Fake parcel delivery fee" (pattern-01-parcel-fee)', check["detail"])
+        self.assertIn("similarity 0.93", check["detail"])
+        self.assertIn("threshold 0.81", check["detail"])
 
 
 class ModelIsolationTestCase(unittest.TestCase):

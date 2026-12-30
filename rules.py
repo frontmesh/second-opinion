@@ -390,12 +390,17 @@ def analyze(
             terms = ", ".join(match.get("evidence") or [])
             detail_parts.append(f"{match.get('label')} (terms: {terms})")
         detail = "Local pattern match: " + "; ".join(detail_parts)
+        reason_detail = (
+            "Matches a known scam script: "
+            + ", ".join(f'"{match.get("label")}"' for match in local_matches)
+            + "."
+        )
         add_check("pattern.local", "Local scam pattern", "fired", detail)
         add_reason(
             "pattern.local",
             "scam_pattern",
             "Matches a known scam script",
-            detail,
+            reason_detail,
             max_severity,
         )
     else:
@@ -460,7 +465,7 @@ def analyze(
                         "pattern.pinecone",
                         "scam_pattern",
                         "Similar to a known scam pattern",
-                        detail,
+                        f'Looks like a known scam script: "{label}".',
                         severity,
                     )
                 else:
