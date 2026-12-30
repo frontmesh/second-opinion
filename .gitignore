@@ -230,3 +230,7 @@ __marimo__/
 # Local Sprite deploy environment (never commit keys)
 .env.sprite
 .env.*
+
+# Demo video intermediates (script stays in scripts/make_demo.py)
+/demo/
+*.mp4
