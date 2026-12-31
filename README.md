@@ -200,7 +200,7 @@ in a gitignored `.env.sprite` file locally.
 - It does not click links in a browser, take screenshots, or analyze images
   (no OCR).
 - It does not read Gmail, SMS, or chat apps; you paste the text.
-- It reads only the message body; it does not evaluate the sender address, sender domain, or message headers.
+- It reads only the message body; it does not evaluate the sender address or domain, score sender reputation, or read message headers.
 - It does not look up phone numbers or callers.
 - It cannot prove a message is legitimate. `NO_RED_FLAGS` is only the absence
   of fired checks.

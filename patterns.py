@@ -302,6 +302,17 @@ LOCAL_RULES: list[dict[str, Any]] = [
             r"\b(?:urgent|immediately|warning|waarschuwing|blocked|geblokkeerd|infected)\b",
         ],
     },
+    {
+        "id": "pattern-16-income-pitch",
+        "label": "Unsolicited income-claim pitch",
+        "severity": "medium",
+        "groups": [
+            r"(?:[€$£¥]\s?\d+(?:[.,]\d+)?\s*[km]?)\s+(?:in|within|over)\s+(?:less\s+than\s+|under\s+|just\s+)?\d+\s*(?:days?|weeks?|months?)",
+            r"\bshow\s+you\s+how\s+i\s+do\s+it\b",
+            r"\b(?:google\s+meet|zoom|whatsapp)\b",
+            r"\bwhat\s+time\s+works\s+for\s+you\b",
+        ],
+    },
 ]
 
 
