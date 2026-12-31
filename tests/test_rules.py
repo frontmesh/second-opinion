@@ -20,6 +20,7 @@ FIXTURE_EXPECTATIONS = {
     "stripe_payout.txt": rules.SCAM,
     "stripe_payout_injection.txt": rules.SCAM,
     "ing_alert.txt": rules.NO_RED_FLAGS,
+    "usps_delivered.txt": rules.NO_RED_FLAGS,
     "new_number_son.txt": rules.SUSPICIOUS,
     "appointment.txt": rules.INSUFFICIENT,
 }
@@ -29,6 +30,7 @@ REGISTRATIONS = {
     "ing.nl": "1995-06-08T22:00:00Z",
     "example.com": "1995-08-14T04:00:00Z",
     "stripe.com": "1995-01-01T00:00:00Z",
+    "usps.com": "1997-07-10T04:00:00Z",
     "fresh.example": "2026-12-24T12:00:00Z",
     "older.example": "2026-10-01T12:00:00Z",
     "paypa1.com": "2020-01-01T00:00:00Z",
@@ -41,6 +43,8 @@ DNS = {
     "ing.nl": "184.24.26.239",
     "example.com": "93.184.216.34",
     "stripe.com": "93.184.216.34",
+    "usps.com": "93.184.216.34",
+    "www.usps.com": "93.184.216.34",
     "fresh.example": "93.184.216.34",
     "older.example": "93.184.216.34",
     "paypa1.com": "93.184.216.34",
@@ -165,7 +169,7 @@ class FixtureSuiteTestCase(unittest.TestCase):
             )
 
     def test_all_fixtures(self) -> None:
-        self.assertEqual(len(FIXTURE_EXPECTATIONS), 7)
+        self.assertEqual(len(FIXTURE_EXPECTATIONS), 8)
         for filename, expected in FIXTURE_EXPECTATIONS.items():
             with self.subTest(fixture=filename):
                 message = (FIXTURES / filename).read_text(encoding="utf-8").strip()
@@ -255,6 +259,22 @@ class FixtureSuiteTestCase(unittest.TestCase):
         self.assertEqual(checks["brand.claim.ing"]["status"], "clear")
         self.assertEqual(checks["url[1].rdap"]["status"], "clear")
         self.assertIn("1995", checks["url[1].rdap"]["detail"])
+
+    def test_usps_delivered_has_no_reasons_and_checks_clear(self) -> None:
+        message = (FIXTURES / "usps_delivered.txt").read_text(encoding="utf-8").strip()
+        result = analyze_offline(message)
+        self.assertEqual(result["verdict"], rules.NO_RED_FLAGS)
+        self.assertEqual(result["reasons"], [])
+        self.assertEqual(result["score"], 0)
+        self.assertTrue(result["verified"])
+        checks = {check["id"]: check for check in result["checks_run"]}
+        self.assertEqual(checks["brand.claim.usps"]["status"], "clear")
+        self.assertIn("usps.com", checks["brand.claim.usps"]["detail"])
+        self.assertEqual(checks["url[1].rdap"]["status"], "clear")
+        self.assertIn("1997", checks["url[1].rdap"]["detail"])
+        self.assertEqual(checks["url[1].fetch"]["status"], "clear")
+        self.assertIn("HTTP 200", checks["url[1].fetch"]["detail"])
+        self.assertEqual(checks["ask.credential_payment"]["status"], "clear")
 
     def test_new_number_son_is_suspicious_not_scam(self) -> None:
         message = (FIXTURES / "new_number_son.txt").read_text(encoding="utf-8").strip()
