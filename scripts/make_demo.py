@@ -10,8 +10,9 @@ What it does:
   4. Generates the voiceover with HyperFrames TTS (Kokoro-82M through the
      HyperFrames plugin CLI), or macOS `say` as a fallback, and times scenes
      to the voice clips.
-  5. Assembles 1920x1080 / 30 fps H.264 + AAC with ffmpeg zoompan, xfade, and
-     burned-in captions, writing ~/Movies/second-opinion-demo.mp4.
+  5. Assembles 1920x1080 / 30 fps H.264 + AAC with static lanczos-scaled
+     shots, xfade crossfades, and burned-in captions, writing
+     ~/Movies/second-opinion-demo.mp4.
   6. Extracts review frames to demo/frames/.
 
 Requires: macOS `say`, ffmpeg/ffprobe, node with Playwright + Chromium.
@@ -814,33 +815,6 @@ def build_voice_track(clips: list[Path], starts: list[float], total_with_pad: fl
     return voice_path
 
 
-def zoompan_filter(mode: str, frames: int) -> str:
-    denom = max(1, frames - 1)
-    if mode == "in":
-        return (
-            f"zoompan=z='1+0.06*on/{denom}':"
-            "x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
-            f"d={frames}:s=1920x1080:fps={FPS}"
-        )
-    if mode == "out":
-        return (
-            f"zoompan=z='1.06-0.06*on/{denom}':"
-            "x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
-            f"d={frames}:s=1920x1080:fps={FPS}"
-        )
-    if mode == "down":
-        return (
-            "zoompan=z='1.05':x='iw/2-(iw/zoom/2)':"
-            f"y='(ih-ih/zoom)*on/{denom}':d={frames}:s=1920x1080:fps={FPS}"
-        )
-    if mode == "right":
-        return (
-            f"zoompan=z='1.05':x='(iw-iw/zoom)*on/{denom}':"
-            f"y='ih/2-(ih/zoom/2)':d={frames}:s=1920x1080:fps={FPS}"
-        )
-    raise ValueError(f"unknown zoompan mode: {mode}")
-
-
 def scene_boundaries(voice_durations: list[float], rate: int) -> tuple[list[float], dict[str, Any]]:
     lead = 0.35
     gap = 0.25
@@ -884,67 +858,54 @@ def build_timeline(meta: dict[str, Any]) -> list[dict[str, Any]]:
         {
             "image": WORK / "focus_shot_01_empty_form.png",
             "caption": "Evidence before you tap.",
-            "motion": "in",
         },
         {
             "image": WORK / "focus_shot_02_stripe_form_filled.png",
             "caption": "Paste the message · no link clicked in a browser",
-            "motion": "right",
         },
         {
             "image": WORK / "focus_shot_03_stripe_top.png",
             "caption": "SCAM · old domain · brand mismatch · bank-detail ask",
-            "motion": "out",
         },
         {
             "image": WORK / "focus_shot_04_stripe_reasons.png",
             "caption": "Links to example.com, not stripe.com · asks for bank details · known scam script",
-            "motion": "in",
         },
         {
             "image": WORK / "focus_shot_05_stripe_link_details.png",
             "caption": "RDAP: example.com registered 1995 · old domain, still SCAM",
-            "motion": "out",
         },
         {
             "image": WORK / "focus_shot_06_stripe_listen.png",
             "caption": "Deepgram audio · Box archive · live delivery status",
-            "motion": "in",
         },
         {
             "image": WORK / "focus_shot_07_stripe_injection_top.png",
             "caption": "Injection detected · verdict unchanged",
-            "motion": "out",
         },
         {
             "image": WORK / "focus_shot_08_stripe_injection_reason.png",
             "caption": "Override attempt flagged as its own reason",
-            "motion": "in",
         },
         {
             "image": WORK / "focus_shot_09_stripe_injection_model.png",
             "caption": "Model extracts only sender + ask type · non-binding",
-            "motion": "out",
         },
         {
             "image": WORK / "focus_shot_10_usps_top.png",
             "caption": "NO_RED_FLAGS · not a guarantee",
-            "motion": "in",
         },
         {
             "image": WORK / "focus_shot_11_usps_checks.png",
             "caption": "usps.com official domain · RDAP 1997 · fetch 200",
-            "motion": "down",
         },
         {
             "image": WORK / "terminal_card.png",
             "caption": "JSON API · Box / Pinecone / Deepgram via Sprites gateway",
-            "motion": "in",
         },
         {
             "image": WORK / "end_card.png",
             "caption": "Second Opinion · Hack-mas 2026",
-            "motion": "out",
         },
     ]
     if len(specs) != len(durations):
@@ -975,8 +936,8 @@ def build_scene_clips(scenes: list[dict[str, Any]]) -> list[dict[str, Any]]:
         caption = WORK / f"caption_{index + 1:02d}.png"
         out = WORK / f"scene_{index + 1:02d}.mp4"
         filter_complex = (
-            f"[0:v]{zoompan_filter(scene['motion'], frames)}[bg];"
-            "[1:v]scale=1920:1080[cap];"
+            "[0:v]scale=1920:1080:flags=lanczos,setsar=1[bg];"
+            "[1:v]scale=1920:1080:flags=lanczos[cap];"
             "[bg][cap]overlay=0:0,format=yuv420p[v]"
         )
         run(
@@ -985,8 +946,20 @@ def build_scene_clips(scenes: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "-y",
                 "-loglevel",
                 "error",
+                "-loop",
+                "1",
+                "-framerate",
+                str(FPS),
+                "-t",
+                f"{scene['clip_duration']:.4f}",
                 "-i",
                 str(scene["image"]),
+                "-loop",
+                "1",
+                "-framerate",
+                str(FPS),
+                "-t",
+                f"{scene['clip_duration']:.4f}",
                 "-i",
                 str(caption),
                 "-filter_complex",
@@ -1001,8 +974,10 @@ def build_scene_clips(scenes: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "libx264",
                 "-preset",
                 "veryfast",
-                "-crf",
-                "14",
+                "-qp",
+                "18",
+                "-x264-params",
+                "threads=1:aq-mode=0:mbtree=0:scenecut=0:bframes=0:ipratio=1:pbratio=1:rc-lookahead=0:sync-lookahead=0:keyint=9999:min-keyint=9999",
                 "-pix_fmt",
                 "yuv420p",
                 str(out),
@@ -1056,8 +1031,10 @@ def assemble(scenes: list[dict[str, Any]], voice_path: Path, output: Path) -> fl
             "libx264",
             "-preset",
             "medium",
-            "-crf",
+            "-qp",
             "18",
+            "-x264-params",
+            "threads=1:aq-mode=0:mbtree=0:scenecut=0:bframes=0:ipratio=1:pbratio=1:rc-lookahead=0:sync-lookahead=0:keyint=9999:min-keyint=9999",
             "-pix_fmt",
             "yuv420p",
             "-r",
@@ -1132,6 +1109,11 @@ def main() -> int:
         help="reuse existing demo/shots PNGs and live_response.json",
     )
     parser.add_argument(
+        "--skip-voice",
+        action="store_true",
+        help="reuse existing demo/work/voice clips and their timings",
+    )
+    parser.add_argument(
         "--skip-assemble",
         action="store_true",
         help="stop after capture and cards (no video)",
@@ -1168,21 +1150,33 @@ def main() -> int:
 
     focus_raw_shots()
 
-    if args.voice_engine == "kokoro":
-        print(
-            "generating voiceover with HyperFrames TTS (Kokoro-82M) voice",
-            args.kokoro_voice,
-            "speed",
-            args.kokoro_speed,
-        )
+    if args.skip_voice:
+        clips = [
+            WORK / "voice" / f"vo_{index:02d}.wav"
+            for index in range(1, len(VOICE_TEXTS) + 1)
+        ]
+        missing = [str(clip) for clip in clips if not clip.is_file()]
+        if missing:
+            raise RuntimeError(
+                "cannot --skip-voice; missing clips: " + ", ".join(missing)
+            )
+        print("reusing existing voiceover clips")
     else:
-        print("generating voiceover with say -v", VOICE, "rate", args.rate)
-    clips = make_voice_clips(
-        engine=args.voice_engine,
-        rate=args.rate,
-        kokoro_voice=args.kokoro_voice,
-        kokoro_speed=args.kokoro_speed,
-    )
+        if args.voice_engine == "kokoro":
+            print(
+                "generating voiceover with HyperFrames TTS (Kokoro-82M) voice",
+                args.kokoro_voice,
+                "speed",
+                args.kokoro_speed,
+            )
+        else:
+            print("generating voiceover with say -v", VOICE, "rate", args.rate)
+        clips = make_voice_clips(
+            engine=args.voice_engine,
+            rate=args.rate,
+            kokoro_voice=args.kokoro_voice,
+            kokoro_speed=args.kokoro_speed,
+        )
     voice_durations = [ffprobe_duration(clip) for clip in clips]
     boundaries, meta = scene_boundaries(voice_durations, args.rate)
     scenes_plan = build_timeline(meta)
