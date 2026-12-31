@@ -23,7 +23,7 @@ FIXTURE_EXPECTATIONS = {
     "usps_delivered.txt": rules.NO_RED_FLAGS,
     "new_number_son.txt": rules.SUSPICIOUS,
     "appointment.txt": rules.INSUFFICIENT,
-    "cold_pitch.txt": rules.INSUFFICIENT,
+    "cold_pitch.txt": rules.SUSPICIOUS,
 }
 
 REGISTRATIONS = {
@@ -276,6 +276,26 @@ class FixtureSuiteTestCase(unittest.TestCase):
         self.assertEqual(checks["url[1].fetch"]["status"], "clear")
         self.assertIn("HTTP 200", checks["url[1].fetch"]["detail"])
         self.assertEqual(checks["ask.credential_payment"]["status"], "clear")
+
+    def test_cold_pitch_income_pitch_is_suspicious(self) -> None:
+        message = (FIXTURES / "cold_pitch.txt").read_text(encoding="utf-8").strip()
+        result = analyze_offline(message)
+        self.assertEqual(result["verdict"], rules.SUSPICIOUS)
+        self.assertNotEqual(result["verdict"], rules.SCAM)
+        self.assertLess(result["score"], rules.SCAM_THRESHOLD)
+        self.assertEqual(result["families"], ["scam_pattern"])
+        reason = next(r for r in result["reasons"] if r["id"] == "pattern.local")
+        self.assertEqual(reason["severity"], "medium")
+        self.assertEqual(
+            reason["detail"],
+            'Matches a known scam script: "Unsolicited income-claim pitch".',
+        )
+        checks = {check["id"]: check for check in result["checks_run"]}
+        self.assertEqual(checks["pattern.local"]["status"], "fired")
+        self.assertIn(
+            "Local pattern match: Unsolicited income-claim pitch",
+            checks["pattern.local"]["detail"],
+        )
 
     def test_new_number_son_is_suspicious_not_scam(self) -> None:
         message = (FIXTURES / "new_number_son.txt").read_text(encoding="utf-8").strip()
