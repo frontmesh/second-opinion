@@ -16,6 +16,8 @@ Dec 31, 2026.
 2026-12-31: all eight fixtures return their expected verdicts through the live
 API, cases are archived in Box, and every case has playable MP3 audio.
 
+**Demo video:** [demo/second-opinion-demo.mp4](demo/second-opinion-demo.mp4) (84 s, 1080p MP4)
+
 ## Verdicts
 
 | Verdict | Meaning |

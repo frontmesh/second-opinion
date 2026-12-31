@@ -232,5 +232,5 @@ __marimo__/
 .env.*
 
 # Demo video intermediates (script stays in scripts/make_demo.py)
-/demo/
-*.mp4
+/demo/*
+!/demo/second-opinion-demo.mp4
