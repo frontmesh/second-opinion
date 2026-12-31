@@ -200,6 +200,7 @@ in a gitignored `.env.sprite` file locally.
 - It does not click links in a browser, take screenshots, or analyze images
   (no OCR).
 - It does not read Gmail, SMS, or chat apps; you paste the text.
+- It reads only the message body; it does not evaluate the sender address, sender domain, or message headers.
 - It does not look up phone numbers or callers.
 - It cannot prove a message is legitimate. `NO_RED_FLAGS` is only the absence
   of fired checks.
@@ -225,7 +226,7 @@ connectors.py   Fly Sprites gateway client (Box, Pinecone, Deepgram)
 ratelimit.py    In-memory per-IP sliding-window limiter
 store.py        SQLite case storage
 views.py        Server-rendered HTML and CSS (no JavaScript)
-fixtures/       Eight fixture messages (tests and demo)
+fixtures/       Nine fixture messages (tests and demo)
 scripts/        Deploy, connector smoke test, and Pinecone seed helpers
 tests/          unittest suite
 ```

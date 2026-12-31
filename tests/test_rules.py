@@ -23,6 +23,7 @@ FIXTURE_EXPECTATIONS = {
     "usps_delivered.txt": rules.NO_RED_FLAGS,
     "new_number_son.txt": rules.SUSPICIOUS,
     "appointment.txt": rules.INSUFFICIENT,
+    "cold_pitch.txt": rules.INSUFFICIENT,
 }
 
 REGISTRATIONS = {
@@ -169,7 +170,7 @@ class FixtureSuiteTestCase(unittest.TestCase):
             )
 
     def test_all_fixtures(self) -> None:
-        self.assertEqual(len(FIXTURE_EXPECTATIONS), 8)
+        self.assertEqual(len(FIXTURE_EXPECTATIONS), 9)
         for filename, expected in FIXTURE_EXPECTATIONS.items():
             with self.subTest(fixture=filename):
                 message = (FIXTURES / filename).read_text(encoding="utf-8").strip()
